@@ -1,0 +1,23 @@
+:8080 {
+	@bad_origin {
+		header Origin *
+		not header Origin {$S3_ALLOWED_ORIGIN}
+	}
+	respond @bad_origin 403
+
+	@bad_method not method GET HEAD PUT POST DELETE OPTIONS
+	respond @bad_method 405
+
+	@preflight method OPTIONS
+	header @preflight Access-Control-Allow-Origin {$S3_ALLOWED_ORIGIN}
+	header @preflight Access-Control-Allow-Methods "GET, HEAD, PUT, POST, DELETE, OPTIONS"
+	header @preflight Access-Control-Allow-Headers "Authorization, Content-Type, Content-MD5, X-Amz-Date, X-Amz-Content-Sha256, X-Amz-Algorithm, X-Amz-Credential, X-Amz-Signature, X-Amz-Security-Token, X-Amz-Decoded-Content-Length, X-Amz-User-Agent, X-Amz-Checksum-Sha256, If-Match, Range"
+	header @preflight Access-Control-Expose-Headers "ETag, Content-Length, Content-Range, Accept-Ranges, X-Amz-Checksum-Sha256"
+	header @preflight Vary Origin
+	respond @preflight 204
+
+	reverse_proxy minio:9000
+	header Access-Control-Allow-Origin {$S3_ALLOWED_ORIGIN}
+	header Access-Control-Expose-Headers "ETag, Content-Length, Content-Range, Accept-Ranges, X-Amz-Checksum-Sha256"
+	header Vary Origin
+}

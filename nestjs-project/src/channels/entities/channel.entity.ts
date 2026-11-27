@@ -35,4 +35,5 @@ export class Channel {
   @OneToOne(() => User, (user) => user.channel)
   @JoinColumn({ name: 'user_id' })
   user: User;
+
 }

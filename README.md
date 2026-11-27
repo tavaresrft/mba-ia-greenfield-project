@@ -43,11 +43,11 @@ O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua 
 
 - **Frontend** (Next.js 16, App Router + React Server Components) — interface da plataforma. Segue o **modelo BFF**: o navegador nunca chama a API NestJS diretamente; todo tráfego passa por Route Handlers same-origin em `app/api/**`, que fazem proxy server-side para a API.
 - **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
-- **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
+- **Database** (PostgreSQL 17) — usuários, canais, autenticação e persistência inicial de vídeos, sessões, outbox, jobs e interações.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (FFmpeg/ffprobe) — consumidor no serviço `video-worker` do Compose; o perfil `worker-tools` executa diagnósticos.
+- **Object Storage** — MinIO local compatível com S3, com bucket inicializado por script e proxy Caddy para acesso externo.
+- **Message Queue** — RabbitMQ local, outbox e consumidor de eventos de vídeo.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
@@ -55,39 +55,51 @@ O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.me
 
 Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, rode as migrations e depois o frontend.
 
-### 1. Backend (NestJS + PostgreSQL + Mailpit)
+### 1. Backend (NestJS, PostgreSQL, Mailpit, MinIO e RabbitMQ)
+
+Na primeira execução, crie `nestjs-project/.env` a partir de `.env.example` e defina os segredos JWT de desenvolvimento. As credenciais de exemplo são locais. Configure `S3_ALLOWED_ORIGIN` e `MINIO_CORS_ORIGINS` conforme a origem do cliente; para o frontend na porta 3001, use `http://localhost:3001`. Para consultar Swagger, defina `SWAGGER_ENABLED=true`.
 
 ```bash
 cd nestjs-project
 
-# Sobe API, banco e Mailpit
-docker compose up -d
+# Constrói a imagem local do MinIO e inicia os serviços de infraestrutura
+docker compose build minio
+docker compose up -d db mailpit minio rabbitmq s3-proxy nestjs-api
 
-# Instala dependências (apenas na primeira vez)
+# Instala dependências no container e inicializa o bucket privado
 docker compose exec nestjs-api npm install
+docker compose run --rm minio-init
 
-# Cria o schema do banco (obrigatório — synchronize está desabilitado)
+# Aplica as migrations no banco configurado (sem synchronize)
 docker compose exec nestjs-api npm run migration:run
 
-# Sobe o servidor de desenvolvimento em watch mode
+# Inicia o worker e a API em modo de desenvolvimento
+docker compose up -d --build video-worker
 docker compose exec -d nestjs-api npm run start:dev
 ```
 
-Serviços disponíveis:
+O `Dockerfile.minio` compila o MinIO a partir de código-fonte fixado, portanto o primeiro build precisa baixar esse código. O inicializador cria o bucket se necessário e falha caso encontre uma política de bucket existente. `minio-data` e `rabbitmq-data` são volumes persistentes; veja [MINIO.md](nestjs-project/MINIO.md) para inicialização e limitações do storage; o endereço externo atual do proxy é a porta 9002, conforme abaixo. O serviço `minio-init` é executado separadamente acima, após a instalação do SDK no container.
 
-| Serviço | URL / Porta |
-|---------|-------------|
-| API NestJS | http://localhost:3000 |
-| PostgreSQL | `localhost:5432` (db/user/senha: `streamtube`) |
-| Mailpit (UI de e-mails) | http://localhost:8025 |
-| Swagger (opcional) | http://localhost:3000/api/docs — habilite com `SWAGGER_ENABLED=true` |
+| Serviço | Endereço no host |
+|---------|------------------|
+| API NestJS | http://localhost:3300 |
+| PostgreSQL | `localhost:5432` |
+| Mailpit | http://localhost:8025 |
+| MinIO API / console | http://localhost:9000 / http://localhost:9001 |
+| Proxy S3 para URLs externas | http://localhost:9002 |
+| RabbitMQ / painel | `localhost:5672` / http://localhost:15672 |
+| Swagger, quando habilitado | http://localhost:3300/api/docs |
+
+Dentro do Compose, a API acessa PostgreSQL em `db:5432`, MinIO em `minio:9000` e RabbitMQ em `rabbitmq:5672`. A URL pública S3 é assinada para o endereço acessível ao cliente, normalmente `http://localhost:9002`; não troque o hostname depois de assinar. O proxy possui uma origem configurável.
+
+Para executar somente o diagnóstico da imagem FFmpeg/ffprobe: `docker compose --profile worker-tools run --rm video-worker-base`. Essa imagem informa componentes `nonfree`; a análise de licenças para distribuição permanece pendente. O Compose habilita o publicador de outbox na API e define o serviço `video-worker`; confira migrations, bucket e dependências antes de iniciar o fluxo.
 
 ### 2. Frontend (Next.js)
 
 ```bash
 cd next-frontend
 
-# Garanta que o .env.local existe (veja .env.example)
+# Configure o .env.local com as variáveis necessárias ao frontend
 # API_URL aponta para o backend; SESSION_PASSWORD protege a sessão (iron-session)
 
 docker compose up -d
@@ -97,7 +109,7 @@ docker compose exec -d next-frontend npm run dev
 
 A aplicação ficará disponível em **http://localhost:3001**.
 
-> As stacks são separadas, então o frontend acessa o backend via `host.docker.internal:3000` (configurado em `next-frontend/.env.local` e no `extra_hosts` do compose).
+> As stacks são separadas. Configure no frontend o endereço do backend acessível a partir do container; para acessar a porta publicada no host, use `http://host.docker.internal:3300` quando esse hostname estiver configurado.
 
 ## 🧪 Testes
 
@@ -105,8 +117,8 @@ A aplicação ficará disponível em **http://localhost:3001**.
 
 ```bash
 cd nestjs-project
-docker compose exec nestjs-api npm test               # unitários + integração
-docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest)
+docker compose exec nestjs-api npm test -- --runInBand # unitários + integração
+docker compose exec nestjs-api npm run test:e2e -- --runInBand # end-to-end
 docker compose exec nestjs-api npm run test:cov       # cobertura
 ```
 
@@ -125,6 +137,14 @@ Sufixos: `*.test.ts(x)` (unitário), `*.integration.test.ts(x)` (Route Handlers 
 ## ✅ Funcionalidades implementadas
 
 **Fase 01 — Configuração base** e **Fase 02 — Autenticação** estão concluídas (backend + frontend).
+
+### Vídeos e interações
+
+O backend contém entidades e migrations de vídeos, sessões multipart, outbox e jobs. A API oferece operações de criação de sessão, assinatura e consulta de partes, conclusão e cancelamento. O worker consome eventos no RabbitMQ, verifica o SHA-256 do original e utiliza FFmpeg/ffprobe para produzir vídeo e thumbnail.
+
+As rotas de vídeos incluem URLs para reprodução, thumbnail e download do proprietário, publicação e despublicação, consulta e busca pública e inscrições em canais. As URLs assinadas valem **15 minutos**; o limite configurado para upload é **10 GB decimais**.
+
+Para acompanhar os requisitos e as evidências, consulte [progresso](docs/phases/phase-03-videos/progress.md), [decisões](docs/phases/phase-03-videos/decisoes-pendentes.md) e a [task 14](markdowns/tasks/14-conclusao-desafio.md).
 
 ### Autenticação (Fase 02)
 
@@ -169,11 +189,12 @@ green-field-ia-project/
 │   │   ├── users/                       # Entidade e serviço de usuários
 │   │   ├── channels/                    # Canal 1:1 por usuário (nickname do e-mail)
 │   │   ├── mail/                        # Envio de e-mails (templates Handlebars)
+│   │   ├── videos/                      # Vídeos, storage multipart e outbox
 │   │   ├── common/                      # Filtros, pipes e exceptions de domínio
 │   │   ├── config/                      # Configs namespaced (Joi)
 │   │   └── database/                    # data-source, migrations e seeds
 │   ├── test/                            # Testes e2e
-│   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit)
+│   ├── compose.yaml                     # API, PostgreSQL, Mailpit, MinIO, proxy e RabbitMQ
 │   └── Dockerfile.dev
 ├── next-frontend/                       # Frontend (Next.js 16, App Router)
 │   ├── app/                             # Rotas, layouts, páginas e Route Handlers BFF
@@ -191,15 +212,15 @@ green-field-ia-project/
 
 ## 📚 Fases do Projeto
 
-| Fase | Descrição | Status |
-|------|-----------|--------|
-| **01** | Configuração Base do Projeto | ✅ Concluída |
-| **02** | Cadastro, Login e Gerenciamento de Conta | ✅ Concluída |
-| **03** | Upload e Processamento de Vídeos | ⏳ Planejada |
-| **04** | Gerenciamento de Vídeos e Canal | ⏳ Planejada |
-| **05** | Página de Visualização do Vídeo | ⏳ Planejada |
-| **06** | Interações Sociais (Likes, Comentários, Inscrições) | ⏳ Planejada |
-| **07** | Página Inicial, Busca e Finalização | ⏳ Planejada |
+| Fase | Descrição |
+|------|-----------|
+| **01** | Configuração Base do Projeto |
+| **02** | Cadastro, Login e Gerenciamento de Conta |
+| **03** | Upload e Processamento de Vídeos |
+| **04** | Gerenciamento de Vídeos e Canal |
+| **05** | Página de Visualização do Vídeo |
+| **06** | Interações Sociais (Likes, Comentários, Inscrições) |
+| **07** | Página Inicial, Busca e Finalização |
 
 Detalhes completos em `docs/project-plan.md`.
 
@@ -211,7 +232,9 @@ Detalhes completos em `docs/project-plan.md`.
 | Backend | NestJS 11, TypeScript, TypeORM, JWT, Argon2, Mailer (Handlebars) |
 | Banco de Dados | PostgreSQL 17 |
 | E-mail (dev) | Mailpit |
+| Armazenamento local | MinIO, SDK S3 e proxy Caddy |
+| Fila | RabbitMQ e outbox |
+| Processamento de vídeo | FFmpeg/ffprobe |
 | Containerização | Docker, Docker Compose |
 | Testes | Jest, Supertest (backend); Vitest, MSW, Playwright (frontend) |
 | Qualidade | ESLint, Prettier |
-</content>

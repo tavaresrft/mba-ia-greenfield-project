@@ -1,0 +1,8 @@
+FROM node:25.6.0-slim AS node
+FROM jrottenberg/ffmpeg:7.1-ubuntu
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+WORKDIR /home/node/app
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/node", "-r", "ts-node/register", "src/videos/worker/worker.ts"]

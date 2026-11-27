@@ -1,0 +1,30 @@
+# Contexto — Fase 03
+
+Fontes: [plano](../../project-plan.md), [desafio](../../markdowns/build.md), [backlog](../../../markdowns/tasks/README.md), [decisões](../../decisions/technical-decisions-phase-03-videos.md). Plano exige upload até 10 GB, rascunho automático, processamento, thumbnail, URL única, streaming e download; edição/publicação e página pública são posteriores. As respostas do questionário fixam os contratos de implementação; diferenciam requisito do build e escolha adicional do projeto. O limite é 10 GB decimais (10.000.000.000 bytes).
+
+O código atual tem NestJS, JWT global, usuários/canais 1:1, TypeORM, PostgreSQL 17, filtro de erro `{statusCode,error,message}`, migrations de usuários/canais e tokens, Compose com db e Mailpit. Não há módulo de vídeo nem worker no código atual; Compose já contém MinIO e RabbitMQ, ainda sem integração completa com a aplicação. Frontend de vídeo não está no escopo. Fluxo alvo: cliente autenticado obtém URLs multipart → storage privado; API conclui e grava outbox junto ao estado → RabbitMQ → worker valida e processa → proprietário obtém URL temporária para original ou derivado. Controle transita pela API; bytes não.
+
+Propriedade é resolvida pelo canal associado ao usuário autenticado, sem confiar em canal enviado pelo cliente. Vídeo continua rascunho após processamento: ready não significa publicado. Acesso de terceiros e anônimos a qualquer rascunho é negado. Download é original; reprodução é derivado. Reconciliação entre PostgreSQL, storage e broker é obrigatória pois não há transação distribuída.
+
+## Baseline em 25/11/2026
+- Branch `main`, HEAD `8459b2f`; somente `origin/main` disponível, sem `dev`. `.gitignore` já modificado antes desta tarefa; preservado. Criar `feature/*` a partir de `dev` quando a branch estiver disponível; nenhum commit/push realizado.
+- Docker 27.3.1, Compose v2.29.7; `docker compose config --quiet` passou em `nestjs-project`. `docker compose ps` inicialmente falhou por permissão no socket; acesso ampliado permitiu iniciar db e mailpit, ambos saudáveis, e `pg_isready` confirmou conexões. A imagem da API foi construída, mas `docker compose up -d nestjs-api` falhou porque a porta 3000 já estava ocupada; nenhum servidor foi iniciado. Usou-se `docker compose run --rm --no-deps -T nestjs-api` sem publicar portas, com arquivo de ambiente temporário local removido depois. `npm ci --no-audit --no-fund` instalou 1.020 pacotes. O banco era novo: `npm run typeorm -- migration:show -d src/database/data-source.ts` mostrou as duas migrations pendentes antes dos testes. Os testes usam e alteram esse banco de desenvolvimento recém-criado.
+- Com daemon acessível: verificar `docker compose ps`, `docker compose exec db pg_isready -U streamtube`, status das migrations pelo CLI TypeORM e executar no container `docker compose exec nestjs-api npm test -- --runInBand`, `npm run test:integration`, `npm run test:e2e -- --runInBand`, `npx tsc --noEmit` e `npm run lint` (este aplica correções; revisar diff). Repetir prefixo para cada comando. Se o container não existir, preparar ambiente sem iniciar servidor, conforme regras locais.
+- Na baseline de 25/11, Context7 e Postgres MCP não apareciam nas ferramentas e nenhuma consulta havia sido realizada; consultas parciais posteriores estão registradas nas referências. [Referências](library-refs.md) são um inventário, não substituem a consulta obrigatória.
+
+## Resultados da baseline
+
+- `npm test -- --runInBand`: 22 suítes passaram, uma falhou; 143 testes passaram e um falhou. A suíte de migrations reportou enum `verification_tokens_type_enum` já existente; Jest permaneceu aberto após o relatório e o container foi encerrado. Investigar isolamento/limpeza do banco antes de concluir a fase.
+- `npm run test:e2e -- --runInBand`: 3 suítes e 52 testes passaram. `npx tsc --noEmit`: passou. `npm run lint -- --no-fix`: falhou com 150 erros e 40 avisos preexistentes; sem aplicar correções automáticas. Comandos npm/npx rodaram em containers temporários no serviço `nestjs-api`.
+- Containers db e mailpit permanecem em execução; container normal da API ficou criado mas não iniciou por conflito de porta. O arquivo `.env` temporário foi removido.
+
+## Atualização — 26/11/2026
+
+O Compose publica `3300:3000`; o container ocioso `nestjs-api` iniciou, sem iniciar servidor HTTP. O conflito de porta anterior foi resolvido para o Compose. A limpeza da suíte de migrations agora remove o tipo enum residual e fecha a conexão mesmo se a restauração falhar. Em banco descartável exclusivo, criado e removido para esta verificação, `npm test -- --runInBand` passou (23 suítes, 144 testes) e a suíte de migrations passou novamente isolada; `npm run test:e2e -- --runInBand` passou (3 suítes, 52 testes), assim como `npx tsc --noEmit`. `npm run lint -- --no-fix` continua falhando com 150 erros e 40 avisos preexistentes. Comandos foram executados em `docker compose exec -T nestjs-api`, com variáveis locais apontando para banco descartável. A melhoria durável de isolamento está na [task 09](../../tasks/task-isolamento-suite-migrations.md).
+
+O [plano de mocks MCP](plano-mocks-mcp.md) é somente um plano de testes; não substitui a consulta real ao Context7 nem integração real com PostgreSQL.
+
+
+## Contratos escolhidos
+
+MP4, MOV e WebM com vídeo, até 4 horas e 3840×2160; áudio é opcional. O cliente fornece SHA-256 integral e cada parte usa checksum. Há até três sessões ativas e 30 GiB reservados por canal; sessão expira após 24 h e limpeza é tentada em até uma hora enquanto os serviços estiverem disponíveis. Retry do worker: três tentativas, esperas de 30 s e 5 min. URLs assinadas duram 15 min. Proxy local restringe métodos e cabeçalhos CORS. Download entrega o original ao proprietário; playback entrega o MP4 derivado. Saída: H.264/AAC, yuv420p, até 1080p sem upscale, CRF 23, preset medium, AAC 128 kb/s quando há áudio, faststart; thumbnail JPEG em 10% da duração, limitada a 30 s. A imagem de diagnóstico foi escolhida como base do worker após análise e aceitação de licenças.

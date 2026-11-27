@@ -32,14 +32,14 @@ docker compose exec nestjs-api npm run start:dev
 ```
 
 Services:
-- `nestjs-api` — NestJS API, port `3000`
+- `nestjs-api` — NestJS API, host port `3300` (container port `3000`)
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
 
 All verification and teardown commands run on the **host machine**:
 
 ```bash
 # Verify NestJS is running (expect 200 + "Hello World!")
-curl http://localhost:3000
+curl http://localhost:3300
 
 # Verify PostgreSQL is ready (runs inside the db container)
 docker compose exec db pg_isready -U streamtube
@@ -79,7 +79,7 @@ npm run format                           # Prettier formatting
 docker compose ps
 docker compose logs nestjs-api
 docker compose exec db pg_isready -U streamtube
-curl http://localhost:3000
+curl http://localhost:3300
 ```
 
 ### Test execution
@@ -159,3 +159,7 @@ NestJS with standard module structure. Source lives in `src/`, compiled output i
 ## REST Conventions
 
 This is a RESTful API. All endpoints must follow standard REST conventions — correct HTTP methods, proper status codes, plural resource nouns, and consistent URL structure. Details are enforced via rules on controller files.
+
+## Infraestrutura de vídeo em preparação
+
+`docker compose up -d minio rabbitmq` inicia storage e fila locais, com volumes persistentes. A imagem `streamtube-minio:RELEASE.2025-04-22T22-12-26Z` pode ser construída com `docker compose build minio`; o build baixa o código oficial fixado em `Dockerfile.minio`. Os valores padrão de credenciais são exclusivos para desenvolvimento. `docker compose --profile tools run --rm media-tools` mostra a versão do FFmpeg; esse serviço não é um worker. A imagem de FFmpeg inclui componentes nonfree, portanto sua distribuição exige avaliação de licença. O bucket e as origens CORS locais são configurados conforme `MINIO.md`; o worker ainda não está implementado.

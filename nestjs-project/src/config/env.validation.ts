@@ -20,5 +20,13 @@ export const envValidationSchema = Joi.object({
   MAIL_HOST: Joi.string().default('mailpit'),
   MAIL_PORT: Joi.number().default(1025),
   MAIL_FROM: Joi.string().default('"StreamTube" <noreply@streamtube.com>'),
+  MINIO_ROOT_USER: Joi.string().default('streamtube-local'),
+  MINIO_ROOT_PASSWORD: Joi.string().min(8).default('streamtube-local-password'),
+  S3_BUCKET: Joi.string().default('streamtube-videos'),
+  S3_INTERNAL_ENDPOINT: Joi.string().uri().default('http://minio:9000'),
+  S3_PUBLIC_ENDPOINT: Joi.string().uri().default('http://localhost:9002'),
+  S3_ALLOWED_ORIGIN: Joi.string().uri().default('http://localhost:3000'),
+  RABBITMQ_DEFAULT_USER: Joi.string().default('streamtube'),
+  RABBITMQ_DEFAULT_PASS: Joi.string().min(8).default('streamtube-local-password'),
   SWAGGER_ENABLED: Joi.string().valid('true', 'false').default('false'),
 });

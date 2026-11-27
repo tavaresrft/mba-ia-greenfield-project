@@ -1,2 +1,8 @@
 .history/
 settings.local.json
+markdowns/
+# Anotações auxiliares locais fora dos artefatos exigidos pelo desafio
+/docs/phases/phase-03-videos/decisoes-pendentes.md
+/docs/phases/phase-03-videos/plano-mocks-mcp.md
+/docs/phases/phase-03-videos/revisao-build.md
+/docs/tasks/task-isolamento-suite-migrations.md

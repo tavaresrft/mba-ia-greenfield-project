@@ -168,4 +168,4 @@ Home page com listagem de vídeos, busca, navegação geral, responsividade e pr
 - **Armazenamento:** vídeos grandes consomem muito espaço. É importante planejar o crescimento e os custos de armazenamento desde o início.
 - **Streaming:** o vídeo deve começar a ser reproduzido sem que o usuário precise baixar o arquivo inteiro.
 - **Comentários aninhados:** definir até quantos níveis de resposta serão permitidos para manter a interface organizada.
-- **Like/dislike anônimo:** como qualquer usuário pode dar like/dislike, é preciso evitar abusos (ex: múltiplos likes do mesmo usuário).
+- **Likes e dislikes:** exigem autenticação; cada usuário pode manter uma reação por vídeo ou comentário.

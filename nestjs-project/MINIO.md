@@ -1,0 +1,9 @@
+# Armazenamento S3 local
+
+O Compose usa MinIO compilado localmente; na primeira utilização execute `docker compose build minio` e `docker compose up -d minio`. Instale as dependências do projeto no container de desenvolvimento conforme `CLAUDE.md`, depois execute `docker compose run --rm minio-init`. O inicializador usa o SDK S3 instalado no projeto, cria o bucket `S3_BUCKET` se ausente e verifica que não existe política de bucket. Caso encontre política existente, encerra com erro para revisão manual, sem alterá-la. O volume `minio-data` mantém os dados; não remova volumes para reiniciar o serviço.
+
+Os valores padrão em `.env.example` são locais. Ajuste `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `S3_BUCKET` e `MINIO_CORS_ORIGINS` no `.env` antes da primeira inicialização. Se alterar credenciais depois de criar dados, revise a configuração do MinIO existente. `MINIO_CORS_ORIGINS` aceita origens separadas por vírgula. A versão usada limita origens por configuração global, mas permite métodos e cabeçalhos amplos: não equivale a uma política CORS restrita por bucket. Para produção use política própria do provedor.
+
+Comunicação de containers usa `http://minio:9000`; URLs assinadas para um navegador no host devem ser assinadas com `http://localhost:9000`. Para outros dispositivos configure um endereço acessível por eles antes de assinar; não altere o hostname de uma URL depois de assinada. `S3_INTERNAL_ENDPOINT` e `S3_PUBLIC_ENDPOINT` documentam os valores previstos, mas ainda não estão ligados à aplicação ou ao gerador de URLs. O bucket não é público e URLs assinadas ainda dependem da implementação da API de upload.
+
+Diagnóstico: `docker compose ps`, `docker compose logs minio` e `docker compose run --rm minio-init`. `docker compose stop minio` interrompe o serviço preservando os dados. Acesso AWS, CDN e credenciais de produção não fazem parte desta configuração.
