@@ -15,19 +15,44 @@ describe('UploadController (PostgreSQL and MinIO)', () => {
   let user: User;
   let channel: Channel;
   beforeAll(async () => {
-    db = new DataSource({ type: 'postgres', host: process.env.DB_HOST ?? 'db', username: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_NAME, entities: [User, Channel, Video, UploadSession, VideoOutbox, ProcessingJob] });
+    db = new DataSource({
+      type: 'postgres',
+      host: process.env.DB_HOST ?? 'db',
+      username: process.env.DB_USERNAME,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      entities: [
+        User,
+        Channel,
+        Video,
+        UploadSession,
+        VideoOutbox,
+        ProcessingJob,
+      ],
+    });
     await db.initialize();
     const token = randomUUID();
-    user = await db.getRepository(User).save({ email: `${token}@example.test`, password: 'test', is_confirmed: true });
-    channel = await db.getRepository(Channel).save({ name: 'Upload', nickname: token.slice(0, 20), user_id: user.id });
+    user = await db.getRepository(User).save({
+      email: `${token}@example.test`,
+      password: 'test',
+      is_confirmed: true,
+    });
+    channel = await db
+      .getRepository(Channel)
+      .save({ name: 'Upload', nickname: token.slice(0, 20), user_id: user.id });
     controller = new UploadController(db, new VideosRepository(db));
   });
   afterAll(async () => {
     controller?.onModuleDestroy();
     if (db?.isInitialized) {
       if (channel) {
-        await db.query('DELETE FROM video_outbox WHERE video_id IN (SELECT id FROM videos WHERE channel_id=$1)', [channel.id]);
-        await db.query('DELETE FROM upload_sessions WHERE channel_id=$1', [channel.id]);
+        await db.query(
+          'DELETE FROM video_outbox WHERE video_id IN (SELECT id FROM videos WHERE channel_id=$1)',
+          [channel.id],
+        );
+        await db.query('DELETE FROM upload_sessions WHERE channel_id=$1', [
+          channel.id,
+        ]);
         await db.query('DELETE FROM videos WHERE channel_id=$1', [channel.id]);
         await db.query('DELETE FROM channels WHERE id=$1', [channel.id]);
       }
@@ -41,10 +66,21 @@ describe('UploadController (PostgreSQL and MinIO)', () => {
     const first = await controller.start(identity, 'key', input);
     const second = await controller.start(identity, 'key', input);
     expect(second.sessionId).toBe(first.sessionId);
-    await expect(controller.start(identity, 'key', { ...input, size: 43 })).rejects.toThrow();
-    await expect(controller.status({ sub: randomUUID(), email: '' }, first.publicId, first.sessionId)).rejects.toThrow();
+    await expect(
+      controller.start(identity, 'key', { ...input, size: 43 }),
+    ).rejects.toThrow();
+    await expect(
+      controller.status(
+        { sub: randomUUID(), email: '' },
+        first.publicId,
+        first.sessionId,
+      ),
+    ).rejects.toThrow();
     await controller.cancel(identity, first.publicId, first.sessionId);
     await controller.cancel(identity, first.publicId, first.sessionId);
-    expect((await controller.status(identity, first.publicId, first.sessionId)).state).toBe('cancelled');
+    expect(
+      (await controller.status(identity, first.publicId, first.sessionId))
+        .state,
+    ).toBe('cancelled');
   });
 });

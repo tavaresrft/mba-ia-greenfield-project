@@ -28,7 +28,10 @@ const uploadTransitions: Record<UploadState, readonly UploadState[]> = {
   expired: [],
 };
 
-const processingTransitions: Record<ProcessingState, readonly ProcessingState[]> = {
+const processingTransitions: Record<
+  ProcessingState,
+  readonly ProcessingState[]
+> = {
   not_started: ['queued'],
   queued: ['processing'],
   processing: ['queued', 'ready', 'failed'],
@@ -36,7 +39,10 @@ const processingTransitions: Record<ProcessingState, readonly ProcessingState[]>
   failed: [],
 };
 
-export function canTransitionUpload(from: UploadState, to: UploadState): boolean {
+export function canTransitionUpload(
+  from: UploadState,
+  to: UploadState,
+): boolean {
   return uploadTransitions[from].includes(to);
 }
 

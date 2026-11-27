@@ -10,10 +10,20 @@ describe('video state transitions', () => {
   });
 
   it('requires completed upload before processing and permits bounded retry', () => {
-    expect(canTransitionProcessing('not_started', 'queued', 'uploading')).toBe(false);
-    expect(canTransitionProcessing('not_started', 'queued', 'completed')).toBe(true);
-    expect(canTransitionProcessing('processing', 'queued', 'completed')).toBe(true);
-    expect(canTransitionProcessing('processing', 'ready', 'completed')).toBe(true);
-    expect(canTransitionProcessing('ready', 'processing', 'completed')).toBe(false);
+    expect(canTransitionProcessing('not_started', 'queued', 'uploading')).toBe(
+      false,
+    );
+    expect(canTransitionProcessing('not_started', 'queued', 'completed')).toBe(
+      true,
+    );
+    expect(canTransitionProcessing('processing', 'queued', 'completed')).toBe(
+      true,
+    );
+    expect(canTransitionProcessing('processing', 'ready', 'completed')).toBe(
+      true,
+    );
+    expect(canTransitionProcessing('ready', 'processing', 'completed')).toBe(
+      false,
+    );
   });
 });

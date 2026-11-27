@@ -13,8 +13,21 @@ import { PublicVideoController } from './public-video.controller';
 import { SubscriptionsController } from './subscriptions.controller';
 import { UploadController } from './upload.controller';
 @Module({
-  imports: [TypeOrmModule.forFeature([Video, UploadSession, VideoOutbox, ProcessingJob])],
-  controllers: [UploadController, VideoAccessController, VideoManagementController, PublicVideoController, SubscriptionsController],
+  imports: [
+    TypeOrmModule.forFeature([
+      Video,
+      UploadSession,
+      VideoOutbox,
+      ProcessingJob,
+    ]),
+  ],
+  controllers: [
+    UploadController,
+    VideoAccessController,
+    VideoManagementController,
+    PublicVideoController,
+    SubscriptionsController,
+  ],
   providers: [VideosRepository, OutboxPublisher, VideoAccessService],
   exports: [VideosRepository, OutboxPublisher],
 })

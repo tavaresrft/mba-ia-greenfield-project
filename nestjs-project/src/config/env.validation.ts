@@ -27,6 +27,8 @@ export const envValidationSchema = Joi.object({
   S3_PUBLIC_ENDPOINT: Joi.string().uri().default('http://localhost:9002'),
   S3_ALLOWED_ORIGIN: Joi.string().uri().default('http://localhost:3000'),
   RABBITMQ_DEFAULT_USER: Joi.string().default('streamtube'),
-  RABBITMQ_DEFAULT_PASS: Joi.string().min(8).default('streamtube-local-password'),
+  RABBITMQ_DEFAULT_PASS: Joi.string()
+    .min(8)
+    .default('streamtube-local-password'),
   SWAGGER_ENABLED: Joi.string().valid('true', 'false').default('false'),
 });
